@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mastawy Racing - Final Fix</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; color: white; }
+        
+        /* لمبة الحالة */
+        #status-bar { position: absolute; top: 10px; right: 20px; display: flex; align-items: center; gap: 8px; z-index: 2000; background: rgba(0,0,0,0.8); padding: 5px 15px; border-radius: 20px; border: 1px solid #333; }
+        #status-dot { width: 12px; height: 12px; border-radius: 50%; background: #ff0000; box-shadow: 0 0 10px #ff0000; }
+
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+        .box { background: #111; border: 2px solid #00ffcc; padding: 25px; border-radius: 15px; width: 85%; max-width: 320px; text-align: center; }
+        
+        /* نافذة التحدي اللي بتظهر فجأة */
+        #challenge-popup { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); background: #ff00ff; padding: 20px; border-radius: 15px; display: none; z-index: 3000; box-shadow: 0 0 30px #ff00ff; text-align: center; width: 80%; }
+        
+        .btn { padding: 15px; width: 100%; font-size: 18px; font-weight: bold; border-radius: 8px; cursor: pointer; border: none; margin-top: 10px; }
+        input { width: 90%; padding: 12px; margin-top: 10px; background: #000; border: 1px solid #333; color: #00ffcc; text-align: center; font-size: 18px; }
+        
+        #ui { position: absolute; top: 20px; left: 20px; color: #00ffcc; background: rgba(0,0,0,0.8); padding: 10px; border-left: 4px solid #ff00ff; display: none; }
+        .controls { position: absolute; bottom: 30px; width: 100%; display: none; justify-content: space-between; padding: 0 20px; box-sizing: border-box; }
+        .dir-btn { width: 75px; height: 75px; border: 2px solid #00ffcc; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 30px; background: rgba(0,255,204,0.1); }
+        .gas-btn { width: 90px; height: 140px; background: #ff00ff; border-radius: 15px; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="status-bar">
+        <div id="status-dot"></div>
+        <span id="status-text" style="font-size:12px;">OFFLINE</span>
+    </div>
+
+    <div id="challenge-popup">
+        <h3 style="margin:0;">⚠️ تحدي جديد!</h3>
+        <p id="challenger-id"></p>
+        <button class="btn" style="background:white; color:black;" onclick="acceptMatch()">موافق (دخول) ✅</button>
+        <button class="btn" style="background:rgba(0,0,0,0.5); color:white;" onclick="rejectMatch()">رفض ❌</button>
+    </div>
+
+    <div id="lobby" class="overlay">
+        <div class="box" id="lobby-content">
+            <h1 style="color:#00ffcc; margin-top:0;">MASTAWY SERVER</h1>
+            <p>ID بتاعك: <b id="myIDDisplay" style="color:#ff00ff;"></b></p>
+            <input type="text" id="targetID" placeholder="اكتب ID الخصم">
+            <button class="btn" style="background:#00ffcc;" id="startBtn" onclick="sendChallenge()">إرسال طلب تحدي 🚀</button>
+            <p id="wait-msg" style="display:none; color:#ff00ff; margin-top:10px;">جاري انتظار رد الخصم...⏳</p>
+        </div>
+    </div>
+
+    <div id="ui">SPEED: <span id="spd">0</span> | ID: <span id="uiID"></span></div>
+    <div id="gameControls" class="controls">
+        <div style="display:flex; gap:10px;"><div id="lBtn" class="dir-btn">◀</div><div id="rBtn" class="dir-btn">▶</div></div>
+        <div id="gBtn" class="gas-btn">GAS<br>بنزين</div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyDoCMDDboGlgvcqPrKe0iu04Y1xnjAntro",
+        authDomain: "haker-2444d.firebaseapp.com",
+        databaseURL: "https://haker-2444d-default-rtdb.firebaseio.com",
+        projectId: "haker-2444d",
+        storageBucket: "haker-2444d.firebasestorage.app",
+        messagingSenderId: "213330360128",
+        appId: "1:213330360128:web:0f357659a03896d7e62ca5"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const myID = "MST-" + Math.floor(1000 + Math.random() * 9000);
+    document.getElementById('myIDDisplay').innerText = myID;
+    document.getElementById('uiID').innerText = myID;
+
+    // --- نظام السيرفر المصحصح ---
+    db.ref(".info/connected").on("value", (snap) => {
+        const dot = document.getElementById('status-dot');
+        const txt = document.getElementById('status-text');
+        if (snap.val() === true) {
+            dot.style.background = "#00ff00"; txt.innerText = "ONLINE";
+            // تفعيل الرادار
+            db.ref('players/' + myID).set({ x: 0, z: 0, invite: "", status: "idle" });
+            db.ref('players/' + myID).onDisconnect().remove();
+        } else {
+            dot.style.background = "#ff0000"; txt.innerText = "OFFLINE";
+        }
+    });
+
+    // الاستماع للطلبات (الرسالة اللي مكنتش بتيجي)
+    db.ref('players/' + myID + '/invite').on('value', snap => {
+        const inviter = snap.val();
+        if(inviter && inviter !== "") {
+            document.getElementById('challenger-id').innerText = "اللاعب " + inviter + " عايز يسابقك!";
+            document.getElementById('challenge-popup').style.display = "block";
+            window.activeChallenger = inviter;
+        }
+    });
+
+    // مراقبة القبول (لو أنا اللي بعت الطلب)
+    db.ref('players/' + myID + '/status').on('value', snap => {
+        if(snap.val() === "racing") {
+            startEngine(); // ادخل الجيم فوراً لما الخصم يقبل
+        }
+    });
+
+    function sendChallenge() {
+        const tid = document.getElementById('targetID').value.trim();
+        if(!tid || tid === myID) return alert("اكتب ID خصمك يا نور!");
+        
+        db.ref('players/' + tid).update({ invite: myID });
+        document.getElementById('startBtn').style.display = "none";
+        document.getElementById('wait-msg').style.display = "block";
+    }
+
+    function acceptMatch() {
+        db.ref('players/' + window.activeChallenger).update({ status: "racing" });
+        db.ref('players/' + myID).update({ status: "racing", invite: "" });
+        document.getElementById('challenge-popup').style.display = "none";
+        startEngine();
+    }
+
+    function rejectMatch() {
+        db.ref('players/' + myID).update({ invite: "" });
+        document.getElementById('challenge-popup').style.display = "none";
+    }
+
+    // --- المحرك المصلح (الكاميرا) ---
+    let scene, camera, renderer, car, grid, speed = 0, targetSpeed = 0, lane = 0, isPlaying = false;
+    let rivals = {};
+
+    function startEngine() {
+        document.getElementById('lobby').style.display = 'none';
+        initScene();
+    }
+
+    function initScene() {
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer({antialias: true});
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        grid = new THREE.GridHelper(1000, 200, 0xff00ff, 0x222222);
+        scene.add(grid);
+
+        car = createCar(0xff0000); scene.add(car);
+        document.getElementById('ui').style.display = 'block';
+        document.getElementById('gameControls').style.display = 'flex';
+
+        // ربط التحكم
+        const s = (id, d, u) => {
+            let e = document.getElementById(id);
+            e.ontouchstart = (ev) => { ev.preventDefault(); d(); };
+            if(u) e.ontouchend = (ev) => { ev.preventDefault(); u(); };
+        };
+        s('lBtn', () => { if(lane > -1) lane--; });
+        s('rBtn', () => { if(lane < 1) lane++; });
+        s('gBtn', () => { targetSpeed = 0.8; }, () => { targetSpeed = 0; });
+
+        listenRivals();
+        isPlaying = true;
+        animate();
+    }
+
+    function createCar(c) {
+        const g = new THREE.Group();
+        const b = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 3), new THREE.MeshStandardMaterial({color: c}));
+        b.position.y = 0.5; g.add(b);
+        return g;
+    }
+
+    function listenRivals() {
+        db.ref('players').on('value', snap => {
+            const ps = snap.val();
+            for(let id in ps) {
+                if(id !== myID && ps[id].status === "racing") {
+                    if(!rivals[id]) { rivals[id] = createCar(0x00ffcc); scene.add(rivals[id]); }
+                    rivals[id].position.x = ps[id].x; rivals[id].position.z = ps[id].z;
+                }
+            }
+        });
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        if(!isPlaying) return;
+        speed += (targetSpeed - speed) * 0.05;
+        car.position.z -= speed * 2.5;
+        car.position.x += (lane * 3 - car.position.x) * 0.1;
+
+        // الكاميرا المصلحة (تثبيت خلف العربية)
+        camera.position.set(car.position.x, 3.5, car.position.z + 8);
+        camera.lookAt(car.position.x, 1, car.position.z);
+
+        db.ref('players/' + myID).update({ x: car.position.x, z: car.position.z });
+        document.getElementById('spd').innerText = Math.floor(speed * 300);
+        renderer.render(scene, camera);
+    }
+</script>
+</body>
+  </html>
+  
